@@ -267,6 +267,7 @@
     .key-row, .doc-url-row { display: flex; gap: 6px; align-items: center; }
     .key-row .text-input, .doc-url-row .text-input { background: var(--surface); flex: 1; min-width: 0; font-size: 12px; }
     .ai-box .select-input { background: var(--surface); }
+    .provider-block { display: flex; flex-direction: column; gap: 7px; }
     .ai-link { color: var(--accent-text); font-weight: 600; text-decoration: none; }
     .ai-link:hover { text-decoration: underline; }
 
@@ -660,10 +661,15 @@
 
       <details class="ai-box" id="ai-settings-box" open>
         <summary>
-          <span>Kết nối AI (Gemini)</span>
+          <span>Kết nối AI</span>
           <span class="ai-status-dot" id="ai-key-status">Chưa nhập key</span>
         </summary>
         <div class="ai-box-body">
+          <select id="provider-select" class="select-input" aria-label="Chọn nguồn AI">
+            <option value="gemini">Nguồn AI: Google Gemini (key cũ)</option>
+            <option value="shop">Nguồn AI: ShopAIKey</option>
+          </select>
+          <div class="provider-block" id="gemini-settings">
           <div class="key-row">
             <input id="api-key-input" class="text-input" type="password" autocomplete="off" placeholder="Dán Gemini API Key (AIza...)" aria-label="Gemini API Key" />
             <button type="button" class="btn-secondary" id="toggle-key-btn">Hiện</button>
@@ -680,6 +686,23 @@
           </select>
           <input id="custom-model-input" class="text-input is-hidden" type="text" placeholder="VD: gemini-4-hydrogen" aria-label="Tên model Gemini tùy chỉnh" />
           <p class="field-note">Key chỉ lưu trên trình duyệt của bạn. Lấy key miễn phí tại <a class="ai-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.</p>
+          </div>
+          <div class="provider-block is-hidden" id="shop-settings">
+            <div class="key-row">
+              <input id="shop-key-input" class="text-input" type="password" autocomplete="off" placeholder="Dán API key ShopAIKey" aria-label="ShopAIKey API Key" />
+              <button type="button" class="btn-secondary" id="toggle-shop-key-btn">Hiện</button>
+              <button type="button" class="btn-secondary" id="test-shop-key-btn">Kiểm tra</button>
+            </div>
+            <select id="shop-model-select" class="select-input" aria-label="Chọn model ShopAIKey">
+              <option value="claude-sonnet-4-6">Claude Sonnet 4.6 (claude-sonnet-4-6)</option>
+              <option value="claude-opus-4-8">Claude Opus 4.8 (claude-opus-4-8)</option>
+              <option value="gemini-3-flash-preview">Gemini 3 Flash (gemini-3-flash-preview)</option>
+              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (gemini-3.1-pro-preview)</option>
+              <option value="gpt-5.4-mini">GPT-5.4 Mini (gpt-5.4-mini)</option>
+              <option value="gpt-5.4">GPT-5.4 (gpt-5.4)</option>
+            </select>
+            <p class="field-note">Key chỉ lưu trên trình duyệt của bạn. Mỗi key ShopAIKey chỉ dùng được cho nhóm model đã chọn khi tạo key trên shop — nếu báo lỗi nhóm model, hãy đổi model ở ô trên hoặc tạo key đúng nhóm. Tên model do shop hiển thị, web không đảm bảo model thật phía sau.</p>
+          </div>
         </div>
       </details>
 
@@ -828,6 +851,10 @@
       const STORAGE_KEY_MODEL = "cham_writing_gemini_model";
       const STORAGE_KEY_CUSTOM_MODEL = "cham_writing_gemini_custom_model";
       const STORAGE_KEY_DOC_URL = "cham_writing_google_doc_url";
+      const STORAGE_KEY_PROVIDER = "cham_writing_ai_provider";
+      const STORAGE_KEY_SHOP_API = "cham_writing_shopaikey_api_key";
+      const STORAGE_KEY_SHOP_MODEL = "cham_writing_shopaikey_model";
+      const SHOP_API_BASE = "https://api.shopaikey.com";
 
       const LEVEL_INFO = {
         A1: {
@@ -964,6 +991,13 @@
       const aiKeyStatusEl = document.getElementById("ai-key-status");
       const modelSelect = document.getElementById("model-select");
       const customModelInput = document.getElementById("custom-model-input");
+      const providerSelect = document.getElementById("provider-select");
+      const geminiSettingsEl = document.getElementById("gemini-settings");
+      const shopSettingsEl = document.getElementById("shop-settings");
+      const shopKeyInput = document.getElementById("shop-key-input");
+      const toggleShopKeyBtn = document.getElementById("toggle-shop-key-btn");
+      const testShopKeyBtn = document.getElementById("test-shop-key-btn");
+      const shopModelSelect = document.getElementById("shop-model-select");
 
       const gradeBtn = document.getElementById("grade-btn");
       const formResetBtn = document.getElementById("form-reset-btn");
@@ -1723,8 +1757,23 @@
       /* -----------------------------
        * AI Settings Persistence
        * ----------------------------- */
+      function getAiProvider() {
+        return providerSelect.value === "shop" ? "shop" : "gemini";
+      }
+
+      function getActiveApiKey() {
+        return getAiProvider() === "shop" ? shopKeyInput.value.trim() : apiKeyInput.value.trim();
+      }
+
+      function syncProviderUI() {
+        const isShop = getAiProvider() === "shop";
+        geminiSettingsEl.classList.toggle("is-hidden", isShop);
+        shopSettingsEl.classList.toggle("is-hidden", !isShop);
+        updateKeyStatus();
+      }
+
       function updateKeyStatus() {
-        const key = apiKeyInput.value.trim();
+        const key = getActiveApiKey();
         if (key) {
           aiKeyStatusEl.textContent = "Đã lưu key";
           aiKeyStatusEl.classList.add("is-ready");
@@ -1754,7 +1803,22 @@
         storageSet(STORAGE_KEY_MODEL, "gemini-4-hydrogen");
       }
       customModelInput.value = storageGet(STORAGE_KEY_CUSTOM_MODEL);
-      updateKeyStatus();
+      shopKeyInput.value = storageGet(STORAGE_KEY_SHOP_API);
+      const savedShopModel = storageGet(STORAGE_KEY_SHOP_MODEL, "claude-sonnet-4-6");
+      if (Array.from(shopModelSelect.options).some((opt) => opt.value === savedShopModel)) {
+        shopModelSelect.value = savedShopModel;
+      } else {
+        shopModelSelect.value = "claude-sonnet-4-6";
+        storageSet(STORAGE_KEY_SHOP_MODEL, "claude-sonnet-4-6");
+      }
+      const savedProvider = storageGet(STORAGE_KEY_PROVIDER);
+      providerSelect.value =
+        savedProvider === "shop" || savedProvider === "gemini"
+          ? savedProvider
+          : shopKeyInput.value.trim()
+            ? "shop"
+            : "gemini";
+      syncProviderUI();
       syncCustomModelVisibility();
 
       apiKeyInput.addEventListener("input", () => {
@@ -1783,6 +1847,48 @@
 
       customModelInput.addEventListener("input", () => {
         storageSet(STORAGE_KEY_CUSTOM_MODEL, customModelInput.value.trim());
+      });
+
+      providerSelect.addEventListener("change", () => {
+        storageSet(STORAGE_KEY_PROVIDER, getAiProvider());
+        syncProviderUI();
+      });
+
+      shopKeyInput.addEventListener("input", () => {
+        storageSet(STORAGE_KEY_SHOP_API, shopKeyInput.value.trim());
+        updateKeyStatus();
+      });
+
+      toggleShopKeyBtn.addEventListener("click", () => {
+        const showing = shopKeyInput.type === "text";
+        shopKeyInput.type = showing ? "password" : "text";
+        toggleShopKeyBtn.textContent = showing ? "Hiện" : "Ẩn";
+      });
+
+      shopModelSelect.addEventListener("change", () => {
+        storageSet(STORAGE_KEY_SHOP_MODEL, shopModelSelect.value);
+      });
+
+      testShopKeyBtn.addEventListener("click", async () => {
+        const shopKey = shopKeyInput.value.trim();
+        if (!shopKey) {
+          shopKeyInput.focus();
+          showFeedback("Hãy dán API key ShopAIKey trước khi kiểm tra.", true);
+          return;
+        }
+        testShopKeyBtn.disabled = true;
+        testShopKeyBtn.textContent = "Đang thử...";
+        try {
+          const msg = await checkShopKey(shopKey);
+          aiKeyStatusEl.textContent = "Key ShopAIKey OK";
+          aiKeyStatusEl.classList.add("is-ready");
+          showFeedback(msg, false);
+        } catch (err) {
+          showFeedback(`Kiểm tra key ShopAIKey thất bại: ${err.message}`, true);
+        } finally {
+          testShopKeyBtn.disabled = false;
+          testShopKeyBtn.textContent = "Kiểm tra";
+        }
       });
 
       /* -----------------------------
@@ -2315,6 +2421,9 @@
       });
 
       async function resolveModelCandidates(apiKey, signal) {
+        if (getAiProvider() === "shop") {
+          return [shopModelSelect.value];
+        }
         const selected = modelSelect.value;
         if (selected === "custom") {
           const custom = customModelInput.value.trim().replace(/^models\//, "");
@@ -2927,6 +3036,142 @@
         };
       }
 
+      function shopFriendlyError(status, detailText) {
+        const detail = String(detailText || "");
+        let msg;
+        if (status === 401) {
+          msg = "Key ShopAIKey không đúng hoặc đã bị xóa. Hãy kiểm tra lại key đã dán.";
+        } else if (status === 403 || status === 404) {
+          msg = "Model đang chọn không thuộc nhóm của key ShopAIKey này. Hãy đổi model ở ô chọn model, hoặc tạo key đúng nhóm model trên shop rồi dán lại.";
+        } else if (status === 402 || /insufficient|balance|quota|hết tiền|số dư/i.test(detail)) {
+          msg = "Tài khoản ShopAIKey đã hết số dư. Hãy nạp thêm trên shop rồi thử lại.";
+        } else if (status === 429) {
+          msg = "ShopAIKey đang giới hạn tốc độ (429). Hãy chờ một chút rồi thử lại.";
+        } else if (status >= 500) {
+          msg = `Máy chủ ShopAIKey đang lỗi tạm thời (${status}). Hãy thử lại sau ít phút.`;
+        } else {
+          msg = `ShopAIKey trả lỗi ${status}. Hãy thử lại, hoặc đổi model khác trong ô chọn model.`;
+        }
+        const err = new Error(msg);
+        err.status = status;
+        err.isShopError = true;
+        return err;
+      }
+
+      async function checkShopKey(shopKey) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        try {
+          const res = await fetch(`${SHOP_API_BASE}/v1/models`, {
+            headers: { Authorization: `Bearer ${shopKey}` },
+            signal: ctrl.signal
+          });
+          if (res.ok) {
+            let count = 0;
+            try {
+              const data = await res.json();
+              if (data && Array.isArray(data.data)) count = data.data.length;
+            } catch (e) { /* ignore */ }
+            return count
+              ? `Kết nối ShopAIKey thành công. Key dùng được ${count} model trong nhóm của nó — nhớ chọn đúng một model trong số đó ở ô chọn model.`
+              : "Kết nối ShopAIKey thành công, key hợp lệ.";
+          }
+          if (res.status === 401 || res.status === 403) {
+            throw shopFriendlyError(401, "");
+          }
+          throw new Error(`ShopAIKey trả lỗi ${res.status} khi kiểm tra key. Hãy thử lại sau.`);
+        } catch (err) {
+          if (err && err.isShopError) throw err;
+          if (err && err.name === "AbortError") {
+            throw new Error("Hết thời gian kết nối tới ShopAIKey (15s). Hãy kiểm tra mạng rồi thử lại.");
+          }
+          // Fallback: shop's own balance endpoint
+          try {
+            const res2 = await fetch(`${SHOP_API_BASE}/usage?apiKey=${encodeURIComponent(shopKey)}`);
+            if (res2.ok) return "Kết nối ShopAIKey thành công, key hợp lệ.";
+          } catch (e2) { /* ignore */ }
+          throw new Error("Không kết nối được tới ShopAIKey. Hãy kiểm tra mạng rồi thử lại.");
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function callShopChat(shopKey, modelId, parts, parentSignal) {
+        const content = [];
+        for (const part of parts) {
+          if (part && part.text) {
+            content.push({ type: "text", text: part.text });
+          } else if (part && part.inlineData && part.inlineData.data) {
+            const mime = part.inlineData.mimeType || "image/png";
+            content.push({
+              type: "image_url",
+              image_url: { url: `data:${mime};base64,${part.inlineData.data}` }
+            });
+          }
+        }
+        const ctrl = new AbortController();
+        const onParentAbort = () => ctrl.abort();
+        if (parentSignal) {
+          if (parentSignal.aborted) ctrl.abort();
+          else parentSignal.addEventListener("abort", onParentAbort, { once: true });
+        }
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 90000);
+        try {
+          const res = await fetch(`${SHOP_API_BASE}/v1/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${shopKey}`
+            },
+            signal: ctrl.signal,
+            body: JSON.stringify({
+              model: modelId,
+              messages: [{ role: "user", content }],
+              temperature: 0.2,
+              max_tokens: 8192
+            })
+          });
+          if (!res.ok) {
+            let detail = "";
+            try { detail = await res.text(); } catch (e) { /* ignore */ }
+            throw shopFriendlyError(res.status, detail);
+          }
+          const data = await res.json();
+          const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
+          const rawText = choice && choice.message ? String(choice.message.content || "") : "";
+          const finishReason = choice && choice.finish_reason === "length" ? "MAX_TOKENS" : "";
+          const parsed = parseGeminiJsonPayload(rawText, finishReason, modelId);
+          const u = (data && data.usage) || null;
+          const usage = u
+            ? {
+                promptTokenCount: u.prompt_tokens || 0,
+                candidatesTokenCount: u.completion_tokens || 0,
+                totalTokenCount: u.total_tokens || 0
+              }
+            : null;
+          return { parsed, usage };
+        } catch (err) {
+          if (err && err.isShopError) throw err;
+          if (parentSignal && parentSignal.aborted && !timedOut) {
+            const cancelErr = new Error("Đã hủy lượt chấm bài.");
+            cancelErr.isUserCancel = true;
+            throw cancelErr;
+          }
+          if (timedOut || (err && err.name === "AbortError")) {
+            const timeoutErr = new Error("ShopAIKey phản hồi quá lâu (quá 90 giây). Hãy thử lại, hoặc đổi sang model nhanh hơn trong ô chọn model.");
+            timeoutErr.isShopError = true;
+            throw timeoutErr;
+          }
+          const netErr = new Error("Không kết nối được tới ShopAIKey. Hãy kiểm tra mạng rồi thử lại.");
+          netErr.isShopError = true;
+          throw netErr;
+        } finally {
+          clearTimeout(timer);
+          if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort);
+        }
+      }
+
       async function streamGeminiWithModel(
         apiKey,
         modelId,
@@ -3031,6 +3276,14 @@
         onPartialStudents,
         preferNonStreaming = false
       }) {
+        if (getAiProvider() === "shop") {
+          const shopModel = shopModelSelect.value;
+          if (typeof onAttemptStart === "function") {
+            onAttemptStart(shopModel, 0, 1);
+          }
+          const shopResult = await callShopChat(apiKey, shopModel, parts, signal);
+          return { result: shopResult, usedModel: shopModel };
+        }
         let result = null;
         let usedModel = candidates[0];
         let lastError = null;
@@ -3640,9 +3893,13 @@
       }
 
       async function gradeSingleDocRowStreaming(row, activateOnStart, options = {}) {
-        const apiKey = apiKeyInput.value.trim();
+        const apiKey = getActiveApiKey();
         if (!apiKey) {
-          throw new Error("Chưa nhập Gemini API Key để tự động chấm bài.");
+          throw new Error(
+            getAiProvider() === "shop"
+              ? "Chưa nhập API key ShopAIKey để tự động chấm bài."
+              : "Chưa nhập Gemini API Key để tự động chấm bài."
+          );
         }
 
         const preferNonStreaming = Boolean(options && options.preferNonStreaming);
@@ -3775,10 +4032,15 @@
         if (state.docProcessingQueue || state.isGrading) return;
         if (state.docPendingQueue.length === 0) return;
 
-        const apiKey = apiKeyInput.value.trim();
+        const apiKey = getActiveApiKey();
         if (!apiKey) {
           document.getElementById("ai-settings-box").open = true;
-          setDocStatus("Có bài đã chọn \"Đã hoàn thành\" — hãy dán Gemini API Key ở dưới để bắt đầu chấm.", true);
+          setDocStatus(
+            getAiProvider() === "shop"
+              ? "Có bài đã chọn \"Đã hoàn thành\" — hãy dán API key ShopAIKey ở dưới để bắt đầu chấm."
+              : "Có bài đã chọn \"Đã hoàn thành\" — hãy dán Gemini API Key ở dưới để bắt đầu chấm.",
+            true
+          );
           return;
         }
 
@@ -4024,7 +4286,7 @@
       async function handleGradeWithAI() {
         if (state.isGrading) return;
 
-        const apiKey = apiKeyInput.value.trim();
+        const apiKey = getActiveApiKey();
         const pendingUploads = state.workUploads.filter((u) => !u.graded);
         const pendingTextEntries = state.textStudents.filter(
           (t) => !t.graded && t.textInput.value.trim().length > 0
@@ -4036,9 +4298,11 @@
 
         if (!apiKey) {
           document.getElementById("ai-settings-box").open = true;
-          apiKeyInput.focus();
+          (getAiProvider() === "shop" ? shopKeyInput : apiKeyInput).focus();
           showFeedback(
-            "Bạn chưa nhập Gemini API Key. Hãy dán key vào mục \"Kết nối AI (Gemini)\" ở trên để chấm bài thật.",
+            getAiProvider() === "shop"
+              ? "Bạn chưa nhập API key ShopAIKey. Hãy dán key vào mục \"Kết nối AI\" ở trên để chấm bài thật."
+              : "Bạn chưa nhập Gemini API Key. Hãy dán key vào mục \"Kết nối AI\" ở trên để chấm bài thật.",
             true
           );
           return;
@@ -4075,7 +4339,7 @@
         gradeBtn.disabled = true;
         formResetBtn.textContent = "Hủy";
         let elapsedSec = 0;
-        let currentStageMsg = "Đang chuẩn bị ảnh và kết nối Gemini...";
+        let currentStageMsg = getAiProvider() === "shop" ? "Đang chuẩn bị ảnh và kết nối ShopAIKey..." : "Đang chuẩn bị ảnh và kết nối Gemini...";
         const updateTimerUI = () => {
           if (epoch !== state.sessionEpoch) return;
           gradeBtn.textContent = `Đang chấm... (${elapsedSec}s)`;
@@ -4149,7 +4413,7 @@
               onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
             });
           } catch (batchErr) {
-            if (batchErr.status === 503 && epoch === state.sessionEpoch && !batchErr.isUserCancel) {
+            if (batchErr.status === 503 && !batchErr.isShopError && epoch === state.sessionEpoch && !batchErr.isUserCancel) {
               currentStageMsg = "Máy chủ Gemini đang quá tải (503), tự thử lại sau 5s";
               updateTimerUI();
               await sleepAbortable(5000, state.abortController.signal);
